@@ -21,3 +21,7 @@ Lab_Data_Preparation_Diabetes*.ipynb
 
 # Configuration locale
 .env
+
+# MLflow
+mlflow.db
+mlruns/

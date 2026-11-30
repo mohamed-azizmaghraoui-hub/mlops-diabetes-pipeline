@@ -1,6 +1,7 @@
 import pandas as pd
 import joblib
-
+import mlflow
+import mlflow.sklearn
 from sklearn.model_selection import train_test_split, StratifiedKFold, GridSearchCV
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -18,9 +19,11 @@ from sklearn.metrics import (
     accuracy_score,
 )
 
+# Configuration MLflow
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
+mlflow.set_experiment("Diabetes-Readmission-Prediction")
+
 RANDOM_STATE = 42
-
-
 def prepare_data(file_path="diabetic_data_prepared.csv"):
     """
     Charge les données préparées et crée les jeux d'apprentissage et de test.
@@ -47,33 +50,33 @@ def prepare_data(file_path="diabetic_data_prepared.csv"):
     return X_train, X_test, y_train, y_test
 
 
+
 def train_model(X_train, y_train):
     """
-    Entraîne quatre modèles de classification et une baseline.
-    La recherche des hyperparamètres utilise une validation croisée.
+    Entraîne les modèles et enregistre les expériences dans MLflow.
     """
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
 
     searches = {
         "Régression logistique": GridSearchCV(
-            Pipeline(
-                [
-                    ("scaler", StandardScaler()),
-                    (
-                        "clf",
-                        LogisticRegression(
-                            class_weight="balanced", max_iter=3000, solver="lbfgs"
-                        ),
-                    ),
-                ]
-            ),
+            Pipeline([
+                ("scaler", StandardScaler()),
+                ("clf", LogisticRegression(
+                    class_weight="balanced",
+                    max_iter=3000,
+                    solver="lbfgs"
+                )),
+            ]),
             {"clf__C": [0.001, 0.01, 0.1, 1]},
             scoring="roc_auc",
             cv=cv,
             n_jobs=-1,
         ),
         "Arbre de décision": GridSearchCV(
-            DecisionTreeClassifier(class_weight="balanced", random_state=RANDOM_STATE),
+            DecisionTreeClassifier(
+                class_weight="balanced",
+                random_state=RANDOM_STATE
+            ),
             {"max_depth": [4, 6, 8, 12], "min_samples_leaf": [50, 200]},
             scoring="roc_auc",
             cv=cv,
@@ -106,26 +109,50 @@ def train_model(X_train, y_train):
         ),
     }
 
-    models = {
-        "Baseline (majoritaire)": DummyClassifier(strategy="most_frequent").fit(
-            X_train, y_train
-        )
-    }
+    models = {}
 
+    # Entraînement de la baseline
+    with mlflow.start_run(run_name="Baseline majoritaire"):
+        baseline = DummyClassifier(strategy="most_frequent")
+        baseline.fit(X_train, y_train)
+
+        mlflow.log_param("strategy", "most_frequent")
+        mlflow.sklearn.log_model(baseline, name="model")
+
+        models["Baseline (majoritaire)"] = baseline
+
+    # Entraînement des modèles avec GridSearchCV
     for name, search in searches.items():
         print(f"\nEntraînement : {name}")
-        search.fit(X_train, y_train)
-        models[name] = search.best_estimator_
 
-        print("Meilleurs paramètres :", search.best_params_)
-        print("ROC-AUC CV :", round(search.best_score_, 4))
+        with mlflow.start_run(run_name=name):
+            search.fit(X_train, y_train)
+
+            model = search.best_estimator_
+            models[name] = model
+
+            mlflow.log_params({
+                key: str(value)
+                for key, value in search.best_params_.items()
+            })
+
+            mlflow.log_metric(
+                "cv_roc_auc",
+                float(search.best_score_)
+            )
+
+            mlflow.sklearn.log_model(model, name="model", skops_trusted_types=["sklearn.tree._tree.Tree", "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"])
+
+            print("Meilleurs paramètres :", search.best_params_)
+            print("ROC-AUC CV :", round(search.best_score_, 4))
 
     return models
 
 
+
 def evaluate_model(models, X_test, y_test):
     """
-    Évalue les modèles sur le jeu de test.
+    Évalue les modèles et enregistre les métriques dans MLflow.
     """
     rows = []
 
@@ -133,18 +160,28 @@ def evaluate_model(models, X_test, y_test):
         predictions = model.predict(X_test)
         probabilities = model.predict_proba(X_test)[:, 1]
 
-        rows.append(
-            {
-                "Modèle": name,
-                "ROC-AUC": roc_auc_score(y_test, probabilities),
-                "PR-AUC": average_precision_score(y_test, probabilities),
-                "Rappel": recall_score(y_test, predictions),
-                "Précision": precision_score(y_test, predictions, zero_division=0),
-                "F1": f1_score(y_test, predictions),
-                "Balanced accuracy": balanced_accuracy_score(y_test, predictions),
-                "Accuracy": accuracy_score(y_test, predictions),
-            }
-        )
+        metrics = {
+            "ROC-AUC": roc_auc_score(y_test, probabilities),
+            "PR-AUC": average_precision_score(y_test, probabilities),
+            "Rappel": recall_score(y_test, predictions),
+            "Précision": precision_score(
+                y_test, predictions, zero_division=0
+            ),
+            "F1": f1_score(y_test, predictions),
+            "Balanced accuracy": balanced_accuracy_score(
+                y_test, predictions
+            ),
+            "Accuracy": accuracy_score(y_test, predictions),
+        }
+
+        rows.append({"Modèle": name, **metrics})
+
+        # Enregistrer les métriques dans un Run MLflow
+        with mlflow.start_run(run_name=f"Evaluation - {name}"):
+            mlflow.log_metrics({
+                key.lower().replace(" ", "_").replace("-", "_"): float(value)
+                for key, value in metrics.items()
+            })
 
     results = pd.DataFrame(rows).set_index("Modèle")
 
