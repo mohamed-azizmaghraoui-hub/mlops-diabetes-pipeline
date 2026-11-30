@@ -1,4 +1,5 @@
 import argparse
+import os
 import subprocess
 import sys
 
@@ -12,9 +13,19 @@ from main import (
     load_model,
 )
 
+REPO_URL = "https://github.com/mohamed-azizmaghraoui-hub/mlops-diabetes-pipeline.git"
+
 # ==========================================
 # 1. TACHES DE CONTROLE DU CODE
 # ==========================================
+
+
+@task(name="Récupération du projet depuis Git")
+def fetch_repo_task():
+    if os.path.isdir(".git"):
+        subprocess.run(["git", "pull", "--ff-only"], check=True)
+    else:
+        subprocess.run(["git", "clone", REPO_URL], check=True)
 
 
 @task(name="Installation des dépendances")
@@ -31,6 +42,7 @@ def format_code_task():
         "model_pipeline.py",
         "main.py",
         "pipeline_prefect.py",
+        "app.py",
     ]
     subprocess.run(
         [sys.executable, "-m", "black"] + files,
@@ -44,6 +56,7 @@ def check_code_quality_task():
         "model_pipeline.py",
         "main.py",
         "pipeline_prefect.py",
+        "app.py",
     ]
     subprocess.run(
         [sys.executable, "-m", "flake8", "--max-line-length=100"] + files,
@@ -57,6 +70,7 @@ def check_code_security_task():
         "model_pipeline.py",
         "main.py",
         "pipeline_prefect.py",
+        "app.py",
     ]
     subprocess.run(
         [sys.executable, "-m", "bandit", "-lll", "-iii"] + files,
@@ -112,12 +126,35 @@ def prediction_task(model, X_test):
 
 
 # ==========================================
-# 3. DEFINITION DES FLOWS
+# 3. TACHE API
+# ==========================================
+
+
+@task(name="Lancement de l'API FastAPI")
+def run_api_task():
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app:app",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+        ],
+        check=True,
+    )
+
+
+# ==========================================
+# 4. DEFINITION DES FLOWS
 # ==========================================
 
 
 @flow(name="code")
 def code_flow():
+    fetch_repo_task()
     install_dependencies_task()
     format_code_task()
     check_code_quality_task()
@@ -169,8 +206,13 @@ def evaluate_flow():
     return results
 
 
+@flow(name="api")
+def api_flow():
+    run_api_task()
+
+
 # ==========================================
-# 4. LANCEMENT DEPUIS LE TERMINAL
+# 5. LANCEMENT DEPUIS LE TERMINAL
 # ==========================================
 
 if __name__ == "__main__":
@@ -181,7 +223,7 @@ if __name__ == "__main__":
 
     parser.add_argument(
         "--flow",
-        choices=["all", "code", "entrainement", "train", "evaluate"],
+        choices=["all", "code", "entrainement", "train", "evaluate", "api"],
         default="all",
         help="Flow à exécuter",
     )
@@ -199,3 +241,6 @@ if __name__ == "__main__":
 
     elif args.flow == "evaluate":
         evaluate_flow()
+
+    elif args.flow == "api":
+        api_flow()

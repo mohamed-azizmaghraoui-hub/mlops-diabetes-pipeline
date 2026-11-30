@@ -169,3 +169,31 @@ def load_model(file_path="best_model.joblib"):
     model = joblib.load(file_path)
     print("Modèle chargé depuis :", file_path)
     return model
+
+
+def predict(model, features):
+    """
+    Prédit la réadmission à 30 jours pour un patient.
+
+    Args:
+        model: modèle entraîné (doit connaître feature_names_in_).
+        features (dict): variables du patient. Les variables absentes valent 0.
+
+    Returns:
+        dict: classe prédite et probabilité de réadmission.
+
+    Raises:
+        ValueError: si une variable n'existe pas dans le modèle.
+    """
+    columns = list(model.feature_names_in_)
+    unknown = sorted(set(features) - set(columns))
+
+    if unknown:
+        raise ValueError(f"Variables inconnues : {unknown}")
+
+    row = pd.DataFrame([features]).reindex(columns=columns, fill_value=0)
+
+    return {
+        "prediction": int(model.predict(row)[0]),
+        "probability": round(float(model.predict_proba(row)[0][1]), 4),
+    }
