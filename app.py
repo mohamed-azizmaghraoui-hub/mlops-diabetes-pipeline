@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from model_pipeline import load_model, predict
 
-MODEL_PATH = os.getenv("MODEL_PATH", "best_model.joblib")
+MODEL_PATH = os.getenv("MODEL_PATH", "mlflow_model")
 state = {}
 
 

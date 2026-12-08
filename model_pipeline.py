@@ -141,7 +141,25 @@ def train_model(X_train, y_train):
                 float(search.best_score_)
             )
 
-            mlflow.sklearn.log_model(model, name="model", skops_trusted_types=["sklearn.tree._tree.Tree", "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"])
+            if name == "Forêt aléatoire":
+                mlflow.sklearn.log_model(
+                    model,
+                    name="model",
+                    registered_model_name="Diabetes-Readmission-RandomForest",
+                    skops_trusted_types=[
+                        "sklearn.tree._tree.Tree",
+                        "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"
+                    ]
+                )
+            else:
+                mlflow.sklearn.log_model(
+                    model,
+                    name="model",
+                    skops_trusted_types=[
+                        "sklearn.tree._tree.Tree",
+                        "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"
+                    ]
+                )
 
             print("Meilleurs paramètres :", search.best_params_)
             print("ROC-AUC CV :", round(search.best_score_, 4))
@@ -199,14 +217,13 @@ def save_model(model, file_path="best_model.joblib"):
     print("Modèle sauvegardé dans :", file_path)
 
 
-def load_model(file_path="best_model.joblib"):
+def load_model(file_path="mlflow_model"):
     """
-    Charge un modèle sauvegardé.
+    Charge le modèle enregistré avec MLflow.
     """
-    model = joblib.load(file_path)
-    print("Modèle chargé depuis :", file_path)
+    model = mlflow.sklearn.load_model(file_path)
+    print("Modèle MLflow chargé depuis :", file_path)
     return model
-
 
 def predict(model, features):
     """

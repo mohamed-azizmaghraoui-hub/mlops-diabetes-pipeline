@@ -1,10 +1,17 @@
 # Environnement Python
 venv/
 __pycache__/
-*.py[cod]
-
-# Tests
+*.pyc
+mlflow.db
+mlruns/
 .pytest_cache/
+.env
+*.log
+Dockerfile_backup
+app_backup.py
+model_pipeline_backup.py
+pipeline_prefect_backup_atelier6.py
+# Tests
 .coverage
 htmlcov/
 
@@ -21,7 +28,6 @@ Lab_Data_Preparation_Diabetes*.ipynb
 
 # Configuration locale
 .env
-
 # MLflow
 mlflow.db
 mlruns/

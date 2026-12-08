@@ -14,7 +14,16 @@ from main import (
 )
 
 REPO_URL = "https://github.com/mohamed-azizmaghraoui-hub/mlops-diabetes-pipeline.git"
+# ==========================================
+# CONFIGURATION DOCKER
+# ==========================================
 
+DOCKER_USERNAME = "aziz12111"
+DOCKER_IMAGE = "mlops-diabetes-pipeline"
+DOCKER_TAG = "latest"
+
+FULL_IMAGE_NAME = f"{DOCKER_USERNAME}/{DOCKER_IMAGE}:{DOCKER_TAG}"
+CONTAINER_NAME = "diabetes-api"
 # ==========================================
 # 1. TACHES DE CONTROLE DU CODE
 # ==========================================
@@ -148,6 +157,52 @@ def run_api_task():
 
 
 # ==========================================
+# 3. TACHES DOCKER
+# ==========================================
+
+@task(name="Construction de l'image Docker")
+def build_docker_image_task():
+    subprocess.run(
+        ["docker", "build", "-t", FULL_IMAGE_NAME, "."],
+        check=True,
+    )
+    print(f"Image construite : {FULL_IMAGE_NAME}")
+
+
+@task(name="Publication de l'image sur Docker Hub")
+def push_docker_image_task():
+    subprocess.run(
+        ["docker", "push", FULL_IMAGE_NAME],
+        check=True,
+    )
+    print(f"Image publiée : {FULL_IMAGE_NAME}")
+
+
+@task(name="Lancement du conteneur Docker")
+def run_docker_container_task():
+    # Supprimer l'ancien conteneur s'il existe
+    subprocess.run(
+        ["docker", "rm", "-f", CONTAINER_NAME],
+        check=False,
+        capture_output=True,
+    )
+
+    # Lancer le nouveau conteneur
+    subprocess.run(
+        [
+            "docker", "run",
+            "-d",
+            "--name", CONTAINER_NAME,
+            "-p", "8000:8000",
+            FULL_IMAGE_NAME,
+        ],
+        check=True,
+    )
+
+    print(f"Conteneur lancé : {CONTAINER_NAME}")
+    print("API disponible sur http://localhost:8000")
+
+# ==========================================
 # 4. DEFINITION DES FLOWS
 # ==========================================
 
@@ -156,6 +211,11 @@ def run_api_task():
 def code_flow():
     fetch_repo_task()
     install_dependencies_task()
+
+
+
+
+
     format_code_task()
     check_code_quality_task()
     check_code_security_task()
@@ -210,6 +270,12 @@ def evaluate_flow():
 def api_flow():
     run_api_task()
 
+@flow(name="cd")
+def cd_flow():
+    build_docker_image_task()
+    push_docker_image_task()
+    run_docker_container_task()
+
 
 # ==========================================
 # 5. LANCEMENT DEPUIS LE TERMINAL
@@ -223,7 +289,7 @@ if __name__ == "__main__":
 
     parser.add_argument(
         "--flow",
-        choices=["all", "code", "entrainement", "train", "evaluate", "api"],
+	choices=["all", "code", "entrainement", "train", "evaluate", "api", "cd"],
         default="all",
         help="Flow à exécuter",
     )
@@ -244,3 +310,5 @@ if __name__ == "__main__":
 
     elif args.flow == "api":
         api_flow()
+    elif args.flow == "cd":
+        cd_flow()
